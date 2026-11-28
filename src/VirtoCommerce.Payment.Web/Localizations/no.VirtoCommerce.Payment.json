@@ -64,5 +64,9 @@
     "VirtoCommerce.Payment": {
       "description": "Eksport/import av betalingsmetoder"
     }
+  },
+  "permissions": {
+    "payment:read": "Vise betalingsmåter",
+    "payment:update": "Opprette og oppdatere betalingsmåter og innstillingene deres"
   }
 }

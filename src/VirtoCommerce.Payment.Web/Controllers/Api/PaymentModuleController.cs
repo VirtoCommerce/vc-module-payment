@@ -58,6 +58,8 @@ namespace VirtoCommerce.PaymentModule.Web.Controllers.Api
 
         /// <summary>
         /// Requires the global payment:read permission, or payment:read scoped to the store of the payment method.
+        /// For an id that does not exist, a user with the global permission gets an empty result and a user with
+        /// a store-scoped permission gets 403, so store-scoped users cannot probe which ids exist.
         /// </summary>
         [HttpGet]
         [Route("{id}")]
@@ -108,7 +110,11 @@ namespace VirtoCommerce.PaymentModule.Web.Controllers.Api
             return Ok(paymentMethod);
         }
 
-        private async Task<bool> IsAuthorizedAsync(object resource, string permission)
+        /// <summary>
+        /// Checks a payment permission for a resource: a <see cref="PaymentMethod"/>, a <see cref="PaymentMethodsSearchCriteria"/>
+        /// or a store id. Override to change how the endpoints of this controller are authorized.
+        /// </summary>
+        protected virtual async Task<bool> IsAuthorizedAsync(object resource, string permission)
         {
             var result = await _authorizationService.AuthorizeAsync(User, resource, new PaymentStoreAuthorizationRequirement(permission));
             return result.Succeeded;

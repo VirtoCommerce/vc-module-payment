@@ -240,6 +240,58 @@ public class PaymentModuleAuthorizationTests
         Assert.IsType<ForbidResult>((await controller.SearchPaymentMethods(new PaymentMethodsSearchCriteria())).Result);
     }
 
+    [Fact]
+    public void Module_Registers_Payment_Store_Authorization_Handler()
+    {
+        var services = new ServiceCollection();
+
+        new VirtoCommerce.PaymentModule.Web.Module().Initialize(services);
+
+        Assert.Contains(services, x => x.ServiceType == typeof(IAuthorizationHandler) && x.ImplementationType == typeof(PaymentStoreAuthorizationHandler));
+    }
+
+    [Fact]
+    public async Task Handler_Matches_Store_Id_Ignoring_Case()
+    {
+        var user = CreateUser(ScopedPermission(Update, StoreA));
+
+        Assert.True(await AuthorizeAsync(user, Method("1", StoreA.ToLowerInvariant()), Update));
+        Assert.True(await AuthorizeAsync(user, new PaymentMethodsSearchCriteria { StoreId = StoreA.ToUpperInvariant() }, Update));
+    }
+
+    [Fact]
+    public async Task GetPaymentMethodById_Unknown_Id_Returns_Empty_Result_For_Global_And_403_For_Scoped_User()
+    {
+        var (globalController, _) = CreateController(CreateUser(GlobalPermission(Read)));
+        var (scopedController, _) = CreateController(CreateUser(ScopedPermission(Read, StoreA)));
+
+        var globalResult = Assert.IsType<OkObjectResult>((await globalController.GetPaymentMethodById("missing")).Result);
+        Assert.Null(globalResult.Value);
+        Assert.IsType<ForbidResult>((await scopedController.GetPaymentMethodById("missing")).Result);
+    }
+
+    [Fact]
+    public async Task UpdatePaymentMethod_Without_Body_Is_Bad_Request()
+    {
+        var (controller, crudService) = CreateController(CreateUser(GlobalPermission(Update)));
+
+        var result = await controller.UpdatePaymentMethod(null);
+
+        Assert.IsType<BadRequestResult>(result.Result);
+        crudService.Verify(x => x.SaveChangesAsync(It.IsAny<IList<PaymentMethod>>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task UpdatePaymentMethod_Scoped_User_Can_Create_Method_For_Own_Store()
+    {
+        var (controller, crudService) = CreateController(CreateUser(ScopedPermission(Update, StoreA)));
+
+        var result = await controller.UpdatePaymentMethod(Method(null, StoreA));
+
+        Assert.IsType<OkObjectResult>(result.Result);
+        crudService.Verify(x => x.SaveChangesAsync(It.IsAny<IList<PaymentMethod>>()), Times.Once);
+    }
+
     // ---------- Helpers ----------
 
     private static PaymentMethod Method(string id, string storeId)
