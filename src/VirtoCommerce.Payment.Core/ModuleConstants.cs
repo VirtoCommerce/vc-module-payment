@@ -8,6 +8,17 @@ namespace VirtoCommerce.PaymentModule.Core
     [ExcludeFromCodeCoverage]
     public class ModuleConstants
     {
+        public static class Security
+        {
+            public static class Permissions
+            {
+                public const string Read = "payment:read";
+                public const string Update = "payment:update";
+
+                public static string[] AllPermissions { get; } = [Read, Update];
+            }
+        }
+
         public static class Settings
         {
             public static class General
