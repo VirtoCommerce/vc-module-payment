@@ -146,7 +146,7 @@ const bladeToolbar = ref<IBladeToolbar[]>([
     id: "save",
     title: t("PAYMENT.TOOLBAR.SAVE"),
     icon: "lucide-save",
-    permissions: "store:update",
+    permissions: "payment:update",
     disabled: computed(() => !form.canSave.value),
     clickHandler: () => save(),
   },
