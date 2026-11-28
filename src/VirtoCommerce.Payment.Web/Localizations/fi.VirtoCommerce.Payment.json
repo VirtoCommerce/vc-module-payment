@@ -64,5 +64,9 @@
     "VirtoCommerce.Payment": {
       "description": "Maksutapojen vienti/tuonti"
     }
+  },
+  "permissions": {
+    "payment:read": "Maksutapojen tarkastelu",
+    "payment:update": "Maksutapojen ja niiden asetusten luominen ja päivittäminen"
   }
 }

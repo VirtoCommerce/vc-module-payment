@@ -64,5 +64,9 @@
     "VirtoCommerce.Payment": {
       "description": "支払い方法のエクスポート/インポート"
     }
+  },
+  "permissions": {
+    "payment:read": "支払い方法の表示",
+    "payment:update": "支払い方法とその設定の作成・更新"
   }
 }

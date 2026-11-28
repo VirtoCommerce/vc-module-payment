@@ -64,5 +64,9 @@
     "VirtoCommerce.Payment": {
       "description": "ייצוא/ייבוא של אמצעי תשלום"
     }
+  },
+  "permissions": {
+    "payment:read": "צפייה באמצעי תשלום",
+    "payment:update": "יצירה ועדכון של אמצעי תשלום וההגדרות שלהם"
   }
 }

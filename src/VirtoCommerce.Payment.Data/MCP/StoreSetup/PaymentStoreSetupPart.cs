@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using VirtoCommerce.MCP.Core.Models;
+using VirtoCommerce.PaymentModule.Core;
 using VirtoCommerce.PaymentModule.Core.MCP.StoreSetup;
 using VirtoCommerce.PaymentModule.Core.Model;
 using VirtoCommerce.PaymentModule.Core.Model.Search;
@@ -11,11 +12,12 @@ using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.StoreModule.Core.MCP.StoreSetup;
 using VirtoCommerce.StoreModule.Core.Model;
+using VirtoCommerce.StoreModule.Core.Security;
 
 namespace VirtoCommerce.PaymentModule.Data.MCP.StoreSetup;
 
 // Payment's part of a store's setup: the payment methods a store offers, with their settings that are not secrets.
-// It covers all four duties. Payment has no permissions of its own yet (VCST-6919), so the part uses Store's.
+// It covers all four duties. It is guarded by Payment's own permissions, limited to stores by StoreSelectedScope.
 // Store never references this class: Payment registers it in its Module.Initialize with AddStoreSetupPart.
 public class PaymentStoreSetupPart(
     IPaymentMethodsRegistrar paymentMethodsRegistrar,
@@ -32,7 +34,19 @@ public class PaymentStoreSetupPart(
 
     public virtual string Title => "Payment methods";
 
-    public virtual McpSetupPermissions Permissions => StoreSetupPermissions.ForStore();
+    public virtual McpSetupPermissions Permissions
+    {
+        get
+        {
+            var permissions = AbstractTypeFactory<McpSetupPermissions>.TryCreateInstance();
+            permissions.Read = ModuleConstants.Security.Permissions.Read;
+            permissions.Update = ModuleConstants.Security.Permissions.Update;
+            // Setting payment up on a new store creates its payment methods, which payment:update covers.
+            permissions.Create = ModuleConstants.Security.Permissions.Update;
+            permissions.ScopeType = nameof(StoreSelectedScope);
+            return permissions;
+        }
+    }
 
     public virtual Type SectionType => typeof(PaymentStoreSetupSection);
 
