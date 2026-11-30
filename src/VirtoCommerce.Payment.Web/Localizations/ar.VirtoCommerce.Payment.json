@@ -64,5 +64,9 @@
     "VirtoCommerce.Payment": {
       "description": "تصدير واستيراد طرق الدفع"
     }
+  },
+  "permissions": {
+    "payment:read": "عرض طرق الدفع",
+    "payment:update": "إنشاء طرق الدفع وتحديثها وتحديث إعداداتها"
   }
 }

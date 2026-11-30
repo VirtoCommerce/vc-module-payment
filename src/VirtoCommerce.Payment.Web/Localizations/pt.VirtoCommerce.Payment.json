@@ -64,5 +64,9 @@
     "VirtoCommerce.Payment": {
       "description": "Exportar/Importar métodos de pagamento"
     }
+  },
+  "permissions": {
+    "payment:read": "Visualizar métodos de pagamento",
+    "payment:update": "Criar e atualizar métodos de pagamento e suas configurações"
   }
 }

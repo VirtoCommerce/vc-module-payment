@@ -64,5 +64,9 @@
     "VirtoCommerce.Payment": {
       "description": "导出/导入支付方式"
     }
+  },
+  "permissions": {
+    "payment:read": "查看支付方式",
+    "payment:update": "创建和更新支付方式及其设置"
   }
 }
