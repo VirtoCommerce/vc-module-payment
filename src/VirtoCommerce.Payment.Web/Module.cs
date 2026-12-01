@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,7 @@ using VirtoCommerce.PaymentModule.Core;
 using VirtoCommerce.PaymentModule.Core.Model;
 using VirtoCommerce.PaymentModule.Core.Services;
 using VirtoCommerce.PaymentModule.Data;
+using VirtoCommerce.PaymentModule.Data.Authorization;
 using VirtoCommerce.PaymentModule.Data.ExportImport;
 using VirtoCommerce.PaymentModule.Data.MySql;
 using VirtoCommerce.PaymentModule.Data.PostgreSql;
@@ -22,8 +24,10 @@ using VirtoCommerce.Platform.Core.Common;
 using VirtoCommerce.Platform.Core.ExportImport;
 using VirtoCommerce.Platform.Core.JsonConverters;
 using VirtoCommerce.Platform.Core.Modularity;
+using VirtoCommerce.Platform.Core.Security;
 using VirtoCommerce.Platform.Core.Settings;
 using VirtoCommerce.Platform.Data.Extensions;
+using VirtoCommerce.StoreModule.Core.Security;
 
 namespace VirtoCommerce.PaymentModule.Web
 {
@@ -62,6 +66,7 @@ namespace VirtoCommerce.PaymentModule.Web
             serviceCollection.AddTransient<IPaymentMethodsRegistrar, PaymentMethodsService>();
             serviceCollection.AddTransient<PaymentExportImport>();
             serviceCollection.AddTransient<PaymentMethodsJsonConverter>();
+            serviceCollection.AddTransient<IAuthorizationHandler, PaymentStoreAuthorizationHandler>();
         }
 
         public void PostInitialize(IApplicationBuilder appBuilder)
@@ -70,6 +75,11 @@ namespace VirtoCommerce.PaymentModule.Web
 
             var settingsRegistrar = appBuilder.ApplicationServices.GetRequiredService<ISettingsRegistrar>();
             settingsRegistrar.RegisterSettings(ModuleConstants.Settings.AllSettings, ModuleInfo.Id);
+
+            var permissionsRegistrar = appBuilder.ApplicationServices.GetRequiredService<IPermissionsRegistrar>();
+            permissionsRegistrar.RegisterPermissions(ModuleInfo.Id, "Payment", ModuleConstants.Security.Permissions.AllPermissions);
+            // StoreSelectedScope type is registered by the Store module, which this module depends on.
+            permissionsRegistrar.WithAvailabeScopesForPermissions(ModuleConstants.Security.Permissions.AllPermissions, new StoreSelectedScope());
 
             var paymentMethodsRegistrar = appBuilder.ApplicationServices.GetRequiredService<IPaymentMethodsRegistrar>();
             paymentMethodsRegistrar.RegisterPaymentMethod<DefaultManualPaymentMethod>();
