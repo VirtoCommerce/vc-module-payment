@@ -58,6 +58,7 @@ angular.module('virtoCommerce.paymentModule').controller('virtoCommerce.paymentM
             paymentMethod: node,
             store: blade.store,
             storeId: blade.storeId,
+            updatePermission: 'payment:update',
             subtitle: 'payment.blades.payment-method-detail.subtitle',
             controller: 'virtoCommerce.paymentModule.paymentMethodDetailController',
             template: 'Modules/$(VirtoCommerce.Payment)/Scripts/blades/paymentMethod-detail.tpl.html'

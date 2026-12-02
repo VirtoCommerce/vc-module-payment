@@ -64,5 +64,9 @@
     "VirtoCommerce.Payment": {
       "description": "Экспорт/импорт способов оплаты"
     }
+  },
+  "permissions": {
+    "payment:read": "Просмотр способов оплаты",
+    "payment:update": "Создание и изменение способов оплаты и их настроек"
   }
 }
