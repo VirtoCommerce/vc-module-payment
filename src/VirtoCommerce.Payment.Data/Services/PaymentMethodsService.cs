@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using VirtoCommerce.PaymentModule.Core.Events;
+using VirtoCommerce.PaymentModule.Core.Exceptions;
 using VirtoCommerce.PaymentModule.Core.Model;
 using VirtoCommerce.PaymentModule.Core.Services;
 using VirtoCommerce.PaymentModule.Data.Model;
@@ -104,7 +105,7 @@ namespace VirtoCommerce.PaymentModule.Data.Services
 
             if (conflictingId != null)
             {
-                throw new InvalidOperationException($"A payment method with the id '{conflictingId}' already exists with different letter case.");
+                throw new PaymentMethodIdConflictException($"A payment method with the id '{conflictingId}' already exists with different letter case.");
             }
         }
 

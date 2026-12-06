@@ -1,7 +1,7 @@
-using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Moq;
+using VirtoCommerce.PaymentModule.Core.Exceptions;
 using VirtoCommerce.PaymentModule.Core.Services;
 using VirtoCommerce.PaymentModule.Data.Model;
 using VirtoCommerce.Platform.Core.Domain;
@@ -29,7 +29,7 @@ public class PaymentMethodsServiceIdCaseTests
         var act = () => crudService.SaveChangesAsync([paymentMethod]);
 
         // Assert
-        await Assert.ThrowsAsync<InvalidOperationException>(act);
+        await Assert.ThrowsAsync<PaymentMethodIdConflictException>(act);
         repositoryMock.Verify(x => x.Add(It.IsAny<StorePaymentMethodEntity>()), Times.Never);
     }
 

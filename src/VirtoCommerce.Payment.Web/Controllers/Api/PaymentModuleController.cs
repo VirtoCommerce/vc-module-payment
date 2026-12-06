@@ -2,6 +2,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using VirtoCommerce.PaymentModule.Core;
+using VirtoCommerce.PaymentModule.Core.Exceptions;
 using VirtoCommerce.PaymentModule.Core.Model;
 using VirtoCommerce.PaymentModule.Core.Model.Search;
 using VirtoCommerce.PaymentModule.Core.Services;
@@ -79,6 +80,7 @@ namespace VirtoCommerce.PaymentModule.Web.Controllers.Api
         /// Requires the global payment:update permission, or payment:update scoped to the store of the payment method.
         /// When the payment method already exists, the user must also be authorized for its current store,
         /// so a method cannot be moved to (or taken over from) a store the user does not manage.
+        /// Returns 400 when the id differs only in letter case from the id of a saved payment method.
         /// </summary>
         [HttpPut]
         [Route("")]
@@ -106,7 +108,15 @@ namespace VirtoCommerce.PaymentModule.Web.Controllers.Api
                 }
             }
 
-            await _paymentMethodCrudService.SaveChangesAsync([paymentMethod]);
+            try
+            {
+                await _paymentMethodCrudService.SaveChangesAsync([paymentMethod]);
+            }
+            catch (PaymentMethodIdConflictException ex)
+            {
+                return BadRequest(ex.Message);
+            }
+
             return Ok(paymentMethod);
         }
 
