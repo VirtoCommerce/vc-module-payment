@@ -7,7 +7,7 @@ import StorePaymentMethodsWidget from "./widgets/StorePaymentMethodsWidget.vue";
 // The AngularJS module's payment methods widget on the store blade ("storeDetail")
 registerExternalWidget({
   id: "PaymentStoreMethods",
-  title: "Payment methods",
+  title: "PAYMENT.TITLE",
   component: markRaw(StorePaymentMethodsWidget),
   targetBlades: ["StoreDetails"],
   // not on a store that isn't saved yet
