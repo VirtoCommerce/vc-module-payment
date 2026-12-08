@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Newtonsoft.Json;
 using VirtoCommerce.PaymentModule.Core;
+using VirtoCommerce.PaymentModule.Core.Exceptions;
 using VirtoCommerce.PaymentModule.Core.Model;
 using VirtoCommerce.PaymentModule.Core.Model.Search;
 using VirtoCommerce.PaymentModule.Core.Services;
@@ -290,6 +291,20 @@ public class PaymentModuleAuthorizationTests
 
         Assert.IsType<OkObjectResult>(result.Result);
         crudService.Verify(x => x.SaveChangesAsync(It.IsAny<IList<PaymentMethod>>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task UpdatePaymentMethod_Id_Conflicting_In_Letter_Case_Is_Bad_Request()
+    {
+        var (controller, crudService) = CreateController(CreateUser(GlobalPermission(Update)));
+        crudService
+            .Setup(x => x.SaveChangesAsync(It.IsAny<IList<PaymentMethod>>()))
+            .ThrowsAsync(new PaymentMethodIdConflictException("conflict"));
+
+        var result = await controller.UpdatePaymentMethod(Method("B-GUID", StoreA));
+
+        var badRequest = Assert.IsType<BadRequestObjectResult>(result.Result);
+        Assert.Equal("conflict", badRequest.Value);
     }
 
     // ---------- Helpers ----------
