@@ -23,5 +23,12 @@ namespace VirtoCommerce.PaymentModule.Model.Requests
         /// (see <c>IStoredPaymentMethodManager.PrepareAsync</c>); the payment method only charges it.
         /// </summary>
         StoredPaymentMethod StoredPaymentMethod { get; set; }
+
+        /// <summary>
+        /// The customer who pays and owns the card: a card saved by this payment goes to this customer's account and
+        /// provider profile, which may differ from the order's customer. Set by the caller
+        /// (see <c>IStoredPaymentMethodManager.PrepareAsync</c>); empty means the card can't be saved.
+        /// </summary>
+        string StoredCredentialCustomerId { get; set; }
     }
 }

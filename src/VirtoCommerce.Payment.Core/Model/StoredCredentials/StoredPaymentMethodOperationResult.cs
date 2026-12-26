@@ -1,3 +1,5 @@
+using System;
+
 namespace VirtoCommerce.PaymentModule.Core.Model.StoredCredentials
 {
     /// <summary>
@@ -15,6 +17,9 @@ namespace VirtoCommerce.PaymentModule.Core.Model.StoredCredentials
 
         /// <summary>The provider's raw code, for logs and support. Never shown to customers.</summary>
         public string RawCode { get; set; }
+
+        /// <summary>When the provider refused for now: the earliest time trying again makes sense.</summary>
+        public TimeSpan? RetryAfter { get; set; }
 
         public StoredPaymentMethod StoredPaymentMethod { get; set; }
 

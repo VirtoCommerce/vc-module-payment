@@ -15,5 +15,8 @@ namespace VirtoCommerce.PaymentModule.Model.Requests
 
         /// <inheritdoc />
         public StoredPaymentMethod StoredPaymentMethod { get; set; }
+
+        /// <inheritdoc />
+        public string StoredCredentialCustomerId { get; set; }
     }
 }

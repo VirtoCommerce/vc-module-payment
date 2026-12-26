@@ -108,6 +108,7 @@ public class StoredPaymentMethodManagerTests
         request.ConsentId.Should().Be("consent-1");
         request.StoredCredentialUsage.Should().Be(StoredCredentialUsage.Recurring, "a card saved with a consent pays recurring orders");
         request.StoredPaymentMethod.Should().BeNull();
+        request.StoredCredentialCustomerId.Should().Be(CustomerId, "the payment method saves the card for the customer who pays");
     }
 
     [Fact]
@@ -130,6 +131,7 @@ public class StoredPaymentMethodManagerTests
         await Manager.PrepareAsync(request, context);
 
         request.StoreForFutureUse.Should().BeFalse();
+        request.StoredCredentialCustomerId.Should().BeNull();
     }
 
     [Fact]
@@ -315,6 +317,18 @@ public class StoredPaymentMethodManagerTests
         result.IsSuccess.Should().BeFalse();
         result.Outcome.Should().Be(ChargeOutcome.RequiresAction);
         result.ErrorMessage.Should().Be("Confirm with your bank.");
+        _saved.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Add_RefusedForNow_TellsWhenToTryAgain()
+    {
+        _connector.StoreResult = new StorePaymentMethodRequestResult { IsSuccess = false, Outcome = ChargeOutcome.ProviderError, RetryAfter = TimeSpan.FromMinutes(2), RawCode = "11" };
+
+        var result = await Manager.AddAsync(new AddStoredPaymentMethodRequest { StoreId = StoreId, CustomerId = CustomerId, PaymentMethodCode = MethodCode });
+
+        result.IsSuccess.Should().BeFalse();
+        result.RetryAfter.Should().Be(TimeSpan.FromMinutes(2));
         _saved.Should().BeEmpty();
     }
 

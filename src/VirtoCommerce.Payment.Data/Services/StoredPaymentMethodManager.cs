@@ -43,6 +43,7 @@ namespace VirtoCommerce.PaymentModule.Data.Services
 
             var parameters = request.Parameters ?? new NameValueCollection();
 
+            request.StoredCredentialCustomerId = context.CustomerId;
             if (IsTrue(parameters[StoredCredentialParameterNames.StoreForFutureUse]) && !string.IsNullOrEmpty(context.CustomerId))
             {
                 request.StoreForFutureUse = true;
@@ -176,6 +177,7 @@ namespace VirtoCommerce.PaymentModule.Data.Services
                     ErrorMessage = storeResult?.ErrorMessage ?? "The card could not be saved.",
                     Outcome = storeResult?.Outcome,
                     RawCode = storeResult?.RawCode,
+                    RetryAfter = storeResult?.RetryAfter,
                 };
             }
 
