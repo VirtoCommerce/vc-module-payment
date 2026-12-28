@@ -423,6 +423,18 @@ public class StoredPaymentMethodManagerTests
     }
 
     [Fact]
+    public async Task Add_NoRoomForAnotherCard_SaysSo()
+    {
+        _connector.StoreResult = new StorePaymentMethodRequestResult { IsSuccess = false, Outcome = ChargeOutcome.ProviderError, IsCardLimitReached = true, RawCode = "E00042" };
+
+        var result = await Manager.AddAsync(new AddStoredPaymentMethodRequest { StoreId = StoreId, CustomerId = CustomerId, PaymentMethodCode = MethodCode });
+
+        result.IsSuccess.Should().BeFalse();
+        result.IsCardLimitReached.Should().BeTrue();
+        _saved.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Add_PaymentMethodThatCannotSaveCards_IsRefused()
     {
         var result = await Manager.AddAsync(new AddStoredPaymentMethodRequest { StoreId = StoreId, CustomerId = CustomerId, PaymentMethodCode = "Unknown" });

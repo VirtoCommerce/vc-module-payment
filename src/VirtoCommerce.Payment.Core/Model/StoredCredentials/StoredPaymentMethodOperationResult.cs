@@ -21,6 +21,9 @@ namespace VirtoCommerce.PaymentModule.Core.Model.StoredCredentials
         /// <summary>When the provider refused for now: the earliest time trying again makes sense.</summary>
         public TimeSpan? RetryAfter { get; set; }
 
+        /// <summary>True when the customer already has as many saved cards as the provider allows: removing one makes room.</summary>
+        public bool IsCardLimitReached { get; set; }
+
         public StoredPaymentMethod StoredPaymentMethod { get; set; }
 
         public static StoredPaymentMethodOperationResult Success(StoredPaymentMethod storedPaymentMethod = null)

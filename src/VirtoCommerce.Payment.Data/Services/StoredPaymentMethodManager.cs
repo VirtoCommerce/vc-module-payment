@@ -215,6 +215,7 @@ namespace VirtoCommerce.PaymentModule.Data.Services
                     Outcome = storeResult?.Outcome,
                     RawCode = storeResult?.RawCode,
                     RetryAfter = storeResult?.RetryAfter,
+                    IsCardLimitReached = storeResult?.IsCardLimitReached == true,
                 };
             }
 
