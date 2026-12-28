@@ -24,6 +24,7 @@ public class StoredPaymentMethodManagerTests
     private readonly List<StoredPaymentMethod> _cards = [];
     private readonly List<StoredPaymentMethod> _saved = [];
     private readonly List<IStoredPaymentMethodUsageProvider> _usageProviders = [];
+    private readonly List<IStoredPaymentRequirementProvider> _requirementProviders = [];
     private readonly TestStoredCardPaymentMethod _connector = new(MethodCode);
     private readonly Mock<IStoredPaymentMethodService> _storedPaymentMethodService = new();
     private readonly Mock<IStoredPaymentMethodSearchService> _storedPaymentMethodSearchService = new();
@@ -56,7 +57,8 @@ public class StoredPaymentMethodManagerTests
         _storedPaymentMethodService.Object,
         _storedPaymentMethodSearchService.Object,
         _paymentMethodsSearchService.Object,
-        _usageProviders);
+        _usageProviders,
+        _requirementProviders);
 
     private static StoredPaymentContext Context => new()
     {
@@ -175,6 +177,94 @@ public class StoredPaymentMethodManagerTests
         var result = await Manager.PrepareAsync(request, Context);
 
         result.IsSuccess.Should().BeFalse();
+    }
+
+    // A payment the order requires to save the card
+
+    private void RequireCardSaving(string consentId = "subscription-consent")
+    {
+        var provider = new Mock<IStoredPaymentRequirementProvider>();
+        provider
+            .Setup(x => x.GetRequirementAsync(It.Is<StoredPaymentContext>(c => c.OrderId == "order-1")))
+            .ReturnsAsync(StoredPaymentRequirement.Required(consentId, "A subscription will charge this card."));
+        _requirementProviders.Add(provider.Object);
+    }
+
+    [Fact]
+    public async Task GetRequirement_NoProviders_IsNotRequired()
+    {
+        var requirement = await Manager.GetRequirementAsync(Context);
+
+        requirement.IsRequired.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task GetRequirement_FirstProviderThatRequires_Wins()
+    {
+        var notRequired = new Mock<IStoredPaymentRequirementProvider>();
+        notRequired.Setup(x => x.GetRequirementAsync(It.IsAny<StoredPaymentContext>())).ReturnsAsync(StoredPaymentRequirement.NotRequired);
+        _requirementProviders.Add(notRequired.Object);
+        RequireCardSaving("consent-a");
+
+        var requirement = await Manager.GetRequirementAsync(Context);
+
+        requirement.IsRequired.Should().BeTrue();
+        requirement.ConsentId.Should().Be("consent-a");
+    }
+
+    [Fact]
+    public async Task Prepare_RequiredByOrder_SavesTheCardEvenWhenTheStorefrontDidNotAsk()
+    {
+        RequireCardSaving();
+        var request = PaymentRequest((StoredCredentialParameterNames.StoreForFutureUse, "false"));
+
+        var result = await Manager.PrepareAsync(request, Context);
+
+        result.IsSuccess.Should().BeTrue();
+        request.StoreForFutureUse.Should().BeTrue("the order's subscription will charge the card later");
+        request.ConsentId.Should().Be("subscription-consent");
+        request.StoredCredentialUsage.Should().Be(StoredCredentialUsage.Recurring);
+    }
+
+    [Fact]
+    public async Task Prepare_RequiredByOrder_KeepsTheConsentTheStorefrontSent()
+    {
+        RequireCardSaving();
+        var request = PaymentRequest(
+            (StoredCredentialParameterNames.StoreForFutureUse, "true"),
+            (StoredCredentialParameterNames.ConsentId, "consent-from-checkout"));
+
+        await Manager.PrepareAsync(request, Context);
+
+        request.ConsentId.Should().Be("consent-from-checkout");
+    }
+
+    [Fact]
+    public async Task Prepare_RequiredByOrder_GuestCannotPay()
+    {
+        RequireCardSaving();
+        var request = PaymentRequest();
+        var context = Context;
+        context.CustomerId = null;
+
+        var result = await Manager.PrepareAsync(request, context);
+
+        result.IsSuccess.Should().BeFalse("a guest has no account to keep the card the order needs");
+        request.StoreForFutureUse.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Prepare_RequiredByOrder_SavedCardPaysWithoutSavingAgain()
+    {
+        RequireCardSaving();
+        var card = Card("card-1");
+        var request = PaymentRequest((StoredCredentialParameterNames.StoredPaymentMethodId, "card-1"));
+
+        var result = await Manager.PrepareAsync(request, Context);
+
+        result.IsSuccess.Should().BeTrue();
+        request.StoredPaymentMethod.Should().BeSameAs(card);
+        request.StoreForFutureUse.Should().BeFalse();
     }
 
     // Recording a card after a payment

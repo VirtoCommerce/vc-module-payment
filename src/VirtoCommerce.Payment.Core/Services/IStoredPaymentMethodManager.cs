@@ -12,9 +12,17 @@ namespace VirtoCommerce.PaymentModule.Core.Services
     public interface IStoredPaymentMethodManager
     {
         /// <summary>
+        /// Whether paying the order of <paramref name="context"/> must save the card: the first requirement any
+        /// <see cref="IStoredPaymentRequirementProvider"/> reports, otherwise <see cref="StoredPaymentRequirement.NotRequired"/>.
+        /// </summary>
+        Task<StoredPaymentRequirement> GetRequirementAsync(StoredPaymentContext context);
+
+        /// <summary>
         /// Reads the stored credential parameters of a payment (<see cref="StoredCredentialParameterNames"/>) into the typed
         /// fields of the request, and resolves the saved card to pay with. Fails when that card isn't the customer's, isn't
-        /// active or expired, or belongs to another payment method.
+        /// active or expired, or belongs to another payment method. When the order requires a saved card
+        /// (<see cref="GetRequirementAsync"/>) and no saved card pays, the card is saved whatever the parameters say, with the
+        /// requirement's consent; a payer who can't own a card (a guest) can't pay then.
         /// </summary>
         Task<StoredPaymentMethodOperationResult> PrepareAsync<TRequest>(TRequest request, StoredPaymentContext context)
             where TRequest : PaymentRequestBase, IStoredCredentialPaymentRequest;

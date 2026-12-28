@@ -20,20 +20,39 @@ namespace VirtoCommerce.PaymentModule.Data.Services
         private readonly IStoredPaymentMethodSearchService _storedPaymentMethodSearchService;
         private readonly IPaymentMethodsSearchService _paymentMethodsSearchService;
         private readonly IEnumerable<IStoredPaymentMethodUsageProvider> _usageProviders;
+        private readonly IEnumerable<IStoredPaymentRequirementProvider> _requirementProviders;
 
         public StoredPaymentMethodManager(
             IStoredPaymentMethodService storedPaymentMethodService,
             IStoredPaymentMethodSearchService storedPaymentMethodSearchService,
             IPaymentMethodsSearchService paymentMethodsSearchService,
-            IEnumerable<IStoredPaymentMethodUsageProvider> usageProviders)
+            IEnumerable<IStoredPaymentMethodUsageProvider> usageProviders,
+            IEnumerable<IStoredPaymentRequirementProvider> requirementProviders)
         {
             _storedPaymentMethodService = storedPaymentMethodService;
             _storedPaymentMethodSearchService = storedPaymentMethodSearchService;
             _paymentMethodsSearchService = paymentMethodsSearchService;
             _usageProviders = usageProviders;
+            _requirementProviders = requirementProviders ?? [];
         }
 
         protected virtual DateTime UtcNow => DateTime.UtcNow;
+
+        public virtual async Task<StoredPaymentRequirement> GetRequirementAsync(StoredPaymentContext context)
+        {
+            ArgumentNullException.ThrowIfNull(context);
+
+            foreach (var provider in _requirementProviders)
+            {
+                var requirement = await provider.GetRequirementAsync(context);
+                if (requirement?.IsRequired == true)
+                {
+                    return requirement;
+                }
+            }
+
+            return StoredPaymentRequirement.NotRequired;
+        }
 
         public virtual async Task<StoredPaymentMethodOperationResult> PrepareAsync<TRequest>(TRequest request, StoredPaymentContext context)
             where TRequest : PaymentRequestBase, IStoredCredentialPaymentRequest
@@ -55,13 +74,31 @@ namespace VirtoCommerce.PaymentModule.Data.Services
                 request.ConsentId = consentId;
             }
 
-            request.StoredCredentialUsage = GetUsage(parameters[StoredCredentialParameterNames.StoredCredentialUsage], request.ConsentId, request.StoredCredentialUsage);
-
             var storedPaymentMethodId = parameters[StoredCredentialParameterNames.StoredPaymentMethodId];
             if (string.IsNullOrEmpty(storedPaymentMethodId))
             {
+                // The order may need the card later whatever the storefront sent, e.g. when its payment page was opened
+                // in another browser tab that doesn't know about the subscription.
+                var requirement = await GetRequirementAsync(context);
+                if (requirement.IsRequired)
+                {
+                    if (string.IsNullOrEmpty(context.CustomerId))
+                    {
+                        return StoredPaymentMethodOperationResult.Fail("Sign in to pay for this order: its card must be saved.");
+                    }
+
+                    request.StoreForFutureUse = true;
+                    if (string.IsNullOrEmpty(request.ConsentId))
+                    {
+                        request.ConsentId = requirement.ConsentId;
+                    }
+                }
+
+                request.StoredCredentialUsage = GetUsage(parameters[StoredCredentialParameterNames.StoredCredentialUsage], request.ConsentId, request.StoredCredentialUsage);
                 return StoredPaymentMethodOperationResult.Success();
             }
+
+            request.StoredCredentialUsage = GetUsage(parameters[StoredCredentialParameterNames.StoredCredentialUsage], request.ConsentId, request.StoredCredentialUsage);
 
             var card = await _storedPaymentMethodService.GetByIdAsync(storedPaymentMethodId);
             if (!CanPay(card, context))
