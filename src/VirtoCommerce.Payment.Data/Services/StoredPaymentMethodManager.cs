@@ -63,6 +63,15 @@ namespace VirtoCommerce.PaymentModule.Data.Services
             var parameters = request.Parameters ?? new NameValueCollection();
 
             request.StoredCredentialCustomerId = context.CustomerId;
+
+            // A payment method that can't save cards gets no card to save and can't pay with a saved one; an order that
+            // must leave a saved card behind is refused by the caller.
+            if (!await SupportsStoredCredentialsAsync(context))
+            {
+                return string.IsNullOrEmpty(parameters[StoredCredentialParameterNames.StoredPaymentMethodId])
+                    ? StoredPaymentMethodOperationResult.Success()
+                    : StoredPaymentMethodOperationResult.Fail("This payment method can't pay with a saved card. Choose another payment method.");
+            }
             if (IsTrue(parameters[StoredCredentialParameterNames.StoreForFutureUse]) && !string.IsNullOrEmpty(context.CustomerId))
             {
                 request.StoreForFutureUse = true;
@@ -219,6 +228,8 @@ namespace VirtoCommerce.PaymentModule.Data.Services
                     RawCode = storeResult?.RawCode,
                     RetryAfter = storeResult?.RetryAfter,
                     IsCardLimitReached = storeResult?.IsCardLimitReached == true,
+                    RecoveryUrl = storeResult?.RecoveryUrl,
+                    PublicParameters = storeResult?.PublicParameters,
                 };
             }
 
@@ -368,6 +379,12 @@ namespace VirtoCommerce.PaymentModule.Data.Services
             criteria.Take = MaxCardsPerCustomer;
 
             return (await _storedPaymentMethodSearchService.SearchAsync(criteria)).Results;
+        }
+
+        /// <summary>Whether the payment method of the payment can save cards and pay with them.</summary>
+        protected virtual async Task<bool> SupportsStoredCredentialsAsync(StoredPaymentContext context)
+        {
+            return await GetPaymentMethodAsync(context.StoreId, context.PaymentMethodCode, onlyActive: false) is ISupportStoredCredentialFlow;
         }
 
         protected virtual async Task<PaymentMethod> GetPaymentMethodAsync(string storeId, string paymentMethodCode, bool onlyActive)

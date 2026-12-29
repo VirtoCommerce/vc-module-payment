@@ -20,6 +20,7 @@ public class StoredPaymentMethodManagerTests
     private const string StoreId = "store-1";
     private const string CustomerId = "customer-1";
     private const string MethodCode = "TestStoredCard";
+    private const string PlainMethodCode = "TestPlain";
 
     private readonly List<StoredPaymentMethod> _cards = [];
     private readonly List<StoredPaymentMethod> _saved = [];
@@ -49,7 +50,7 @@ public class StoredPaymentMethodManagerTests
             .Setup(x => x.SearchAsync(It.IsAny<PaymentMethodsSearchCriteria>(), It.IsAny<bool>()))
             .ReturnsAsync((PaymentMethodsSearchCriteria criteria, bool _) => new PaymentMethodsSearchResult
             {
-                Results = criteria.Codes.Contains(MethodCode) ? [_connector] : [],
+                Results = criteria.Codes.Contains(MethodCode) ? [_connector] : criteria.Codes.Contains(PlainMethodCode) ? [new TestPaymentMethod(PlainMethodCode)] : [],
             });
     }
 
@@ -134,6 +135,33 @@ public class StoredPaymentMethodManagerTests
 
         request.StoreForFutureUse.Should().BeFalse();
         request.StoredCredentialCustomerId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Prepare_MethodThatCannotSaveCards_SavesNoCard()
+    {
+        var request = PaymentRequest((StoredCredentialParameterNames.StoreForFutureUse, "true"));
+        var context = Context;
+        context.PaymentMethodCode = PlainMethodCode;
+
+        var result = await Manager.PrepareAsync(request, context);
+
+        result.IsSuccess.Should().BeTrue("the payment itself goes on");
+        request.StoreForFutureUse.Should().BeFalse("the payment method has nowhere to save the card");
+    }
+
+    [Fact]
+    public async Task Prepare_MethodThatCannotSaveCards_RefusesASavedCard()
+    {
+        Card("card-1");
+        var request = PaymentRequest((StoredCredentialParameterNames.StoredPaymentMethodId, "card-1"));
+        var context = Context;
+        context.PaymentMethodCode = PlainMethodCode;
+
+        var result = await Manager.PrepareAsync(request, context);
+
+        result.IsSuccess.Should().BeFalse();
+        request.StoredPaymentMethod.Should().BeNull();
     }
 
     [Fact]
@@ -420,6 +448,26 @@ public class StoredPaymentMethodManagerTests
         result.IsSuccess.Should().BeFalse();
         result.RetryAfter.Should().Be(TimeSpan.FromMinutes(2));
         _saved.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Add_BankMustConfirmTheCard_PassesOnWhereToConfirmIt()
+    {
+        _connector.StoreResult = new StorePaymentMethodRequestResult
+        {
+            IsSuccess = false,
+            Outcome = ChargeOutcome.RequiresAction,
+            RecoveryUrl = "https://provider.example/3ds",
+            PublicParameters = new Dictionary<string, string> { ["clientSecret"] = "secret-1" },
+        };
+
+        var result = await Manager.AddAsync(new AddStoredPaymentMethodRequest { StoreId = StoreId, CustomerId = CustomerId, PaymentMethodCode = MethodCode });
+
+        result.IsSuccess.Should().BeFalse();
+        result.Outcome.Should().Be(ChargeOutcome.RequiresAction);
+        result.RecoveryUrl.Should().Be("https://provider.example/3ds");
+        result.PublicParameters.Should().ContainKey("clientSecret");
+        _saved.Should().BeEmpty("nothing is saved until the bank confirms the card");
     }
 
     [Fact]

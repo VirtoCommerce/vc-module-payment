@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace VirtoCommerce.PaymentModule.Core.Model.StoredCredentials
 {
@@ -23,6 +24,18 @@ namespace VirtoCommerce.PaymentModule.Core.Model.StoredCredentials
 
         /// <summary>True when the customer already has as many saved cards as the provider allows: removing one makes room.</summary>
         public bool IsCardLimitReached { get; set; }
+
+        /// <summary>
+        /// For <see cref="ChargeOutcome.RequiresAction"/>: where the customer confirms the card with the bank (3-D Secure or
+        /// a provider's page). No card is saved yet.
+        /// </summary>
+        public string RecoveryUrl { get; set; }
+
+        /// <summary>
+        /// For <see cref="ChargeOutcome.RequiresAction"/>: what the storefront needs to show the provider's own confirmation
+        /// step in the page instead of redirecting, e.g. a client secret.
+        /// </summary>
+        public Dictionary<string, string> PublicParameters { get; set; }
 
         public StoredPaymentMethod StoredPaymentMethod { get; set; }
 
