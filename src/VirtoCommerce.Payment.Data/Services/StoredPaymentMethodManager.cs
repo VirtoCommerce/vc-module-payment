@@ -72,6 +72,18 @@ namespace VirtoCommerce.PaymentModule.Data.Services
                     ? StoredPaymentMethodOperationResult.Success()
                     : StoredPaymentMethodOperationResult.Fail("This payment method can't pay with a saved card. Choose another payment method.");
             }
+
+            ApplyRequestedSaving(request, parameters, context);
+
+            var storedPaymentMethodId = parameters[StoredCredentialParameterNames.StoredPaymentMethodId];
+            return string.IsNullOrEmpty(storedPaymentMethodId)
+                ? await PrepareNewCardAsync(request, parameters, context)
+                : await PrepareSavedCardAsync(request, parameters, context, storedPaymentMethodId);
+        }
+
+        /// <summary>What the storefront asked for: save the card (only a signed-in customer can) and under which consent.</summary>
+        private static void ApplyRequestedSaving(IStoredCredentialPaymentRequest request, NameValueCollection parameters, StoredPaymentContext context)
+        {
             if (IsTrue(parameters[StoredCredentialParameterNames.StoreForFutureUse]) && !string.IsNullOrEmpty(context.CustomerId))
             {
                 request.StoreForFutureUse = true;
@@ -82,31 +94,34 @@ namespace VirtoCommerce.PaymentModule.Data.Services
             {
                 request.ConsentId = consentId;
             }
+        }
 
-            var storedPaymentMethodId = parameters[StoredCredentialParameterNames.StoredPaymentMethodId];
-            if (string.IsNullOrEmpty(storedPaymentMethodId))
+        /// <summary>A payment with a new card: saved when the order needs it later, whatever the storefront sent.</summary>
+        private async Task<StoredPaymentMethodOperationResult> PrepareNewCardAsync(IStoredCredentialPaymentRequest request, NameValueCollection parameters, StoredPaymentContext context)
+        {
+            // E.g. the order's payment page was opened in another browser tab that doesn't know about the subscription.
+            var requirement = await GetRequirementAsync(context);
+            if (requirement.IsRequired)
             {
-                // The order may need the card later whatever the storefront sent, e.g. when its payment page was opened
-                // in another browser tab that doesn't know about the subscription.
-                var requirement = await GetRequirementAsync(context);
-                if (requirement.IsRequired)
+                if (string.IsNullOrEmpty(context.CustomerId))
                 {
-                    if (string.IsNullOrEmpty(context.CustomerId))
-                    {
-                        return StoredPaymentMethodOperationResult.Fail("Sign in to pay for this order: its card must be saved.");
-                    }
-
-                    request.StoreForFutureUse = true;
-                    if (string.IsNullOrEmpty(request.ConsentId))
-                    {
-                        request.ConsentId = requirement.ConsentId;
-                    }
+                    return StoredPaymentMethodOperationResult.Fail("Sign in to pay for this order: its card must be saved.");
                 }
 
-                request.StoredCredentialUsage = GetUsage(parameters[StoredCredentialParameterNames.StoredCredentialUsage], request.ConsentId, request.StoredCredentialUsage);
-                return StoredPaymentMethodOperationResult.Success();
+                request.StoreForFutureUse = true;
+                if (string.IsNullOrEmpty(request.ConsentId))
+                {
+                    request.ConsentId = requirement.ConsentId;
+                }
             }
 
+            request.StoredCredentialUsage = GetUsage(parameters[StoredCredentialParameterNames.StoredCredentialUsage], request.ConsentId, request.StoredCredentialUsage);
+            return StoredPaymentMethodOperationResult.Success();
+        }
+
+        /// <summary>A payment with a saved card: only an active card of the customer who pays, for this payment method.</summary>
+        private async Task<StoredPaymentMethodOperationResult> PrepareSavedCardAsync(IStoredCredentialPaymentRequest request, NameValueCollection parameters, StoredPaymentContext context, string storedPaymentMethodId)
+        {
             request.StoredCredentialUsage = GetUsage(parameters[StoredCredentialParameterNames.StoredCredentialUsage], request.ConsentId, request.StoredCredentialUsage);
 
             var card = await _storedPaymentMethodService.GetByIdAsync(storedPaymentMethodId);
