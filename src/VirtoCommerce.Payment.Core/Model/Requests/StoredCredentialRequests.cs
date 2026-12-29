@@ -18,6 +18,13 @@ namespace VirtoCommerce.PaymentModule.Model.Requests
         public bool Verify { get; set; } = true;
 
         public string ConsentId { get; set; }
+
+        /// <summary>
+        /// The provider's customer reference (<see cref="StoredPaymentMethod.ProviderCustomerRef"/>) on the customer's most recent
+        /// saved card of this payment method in this store; null when there is none. A provider can fall back to it when it cannot
+        /// find the customer on its side.
+        /// </summary>
+        public string ProviderCustomerRef { get; set; }
     }
 
     /// <summary>

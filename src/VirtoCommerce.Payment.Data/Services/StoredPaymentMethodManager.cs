@@ -196,6 +196,8 @@ namespace VirtoCommerce.PaymentModule.Data.Services
                 return StoredPaymentMethodOperationResult.Fail("This payment method can't save cards.");
             }
 
+            var cards = await GetCustomerCardsAsync(request.CustomerId, request.StoreId);
+
             var storeResult = await paymentMethod.StorePaymentMethodAsync(new StorePaymentMethodRequest
             {
                 StoreId = request.StoreId,
@@ -204,6 +206,7 @@ namespace VirtoCommerce.PaymentModule.Data.Services
                 Usage = request.Usage,
                 Verify = request.Verify,
                 ConsentId = request.ConsentId,
+                ProviderCustomerRef = GetProviderCustomerRef(cards, paymentMethod.Code),
                 Parameters = request.Parameters ?? new NameValueCollection(),
             });
 
@@ -219,7 +222,6 @@ namespace VirtoCommerce.PaymentModule.Data.Services
                 };
             }
 
-            var cards = await GetCustomerCardsAsync(request.CustomerId, request.StoreId);
             var saved = storeResult.StoredPaymentMethod;
             var card = FindSameCard(cards, paymentMethod.Code, saved);
             if (card != null)
@@ -339,6 +341,18 @@ namespace VirtoCommerce.PaymentModule.Data.Services
                 && card.CustomerId == context.CustomerId
                 && IsActive(card)
                 && (string.IsNullOrEmpty(context.PaymentMethodCode) || card.PaymentMethodCode == context.PaymentMethodCode);
+        }
+
+        /// <summary>
+        /// The provider's customer reference on the customer's most recently changed card of this payment method, or null.
+        /// </summary>
+        protected virtual string GetProviderCustomerRef(IEnumerable<StoredPaymentMethod> cards, string paymentMethodCode)
+        {
+            return cards
+                .Where(x => x.PaymentMethodCode == paymentMethodCode && !string.IsNullOrEmpty(x.ProviderCustomerRef))
+                .OrderByDescending(x => x.ModifiedDate ?? x.CreatedDate)
+                .Select(x => x.ProviderCustomerRef)
+                .FirstOrDefault();
         }
 
         protected virtual async Task<IList<StoredPaymentMethod>> GetCustomerCardsAsync(string customerId, string storeId)

@@ -435,6 +435,35 @@ public class StoredPaymentMethodManagerTests
     }
 
     [Fact]
+    public async Task Add_CustomerWithSavedCards_PassesTheProviderCustomerOfTheLatestCard()
+    {
+        var older = Card("card-1");
+        older.ProviderCustomerRef = "profile-old";
+        var latest = Card("card-2", status: StoredPaymentMethodStatus.Revoked);
+        latest.ProviderCustomerRef = "profile-latest";
+        latest.ModifiedDate = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var otherMethod = Card("card-3");
+        otherMethod.PaymentMethodCode = "OtherMethod";
+        otherMethod.ProviderCustomerRef = "profile-other";
+        otherMethod.ModifiedDate = new DateTime(2026, 12, 20, 0, 0, 0, DateTimeKind.Utc);
+        _connector.StoreResult = new StorePaymentMethodRequestResult { IsSuccess = true, StoredPaymentMethod = TestStoredCardPaymentMethod.ProviderCard("token-new") };
+
+        await Manager.AddAsync(new AddStoredPaymentMethodRequest { StoreId = StoreId, CustomerId = CustomerId, PaymentMethodCode = MethodCode });
+
+        _connector.StoreRequests.Should().ContainSingle().Which.ProviderCustomerRef.Should().Be("profile-latest");
+    }
+
+    [Fact]
+    public async Task Add_CustomerWithoutSavedCards_PassesNoProviderCustomer()
+    {
+        _connector.StoreResult = new StorePaymentMethodRequestResult { IsSuccess = true, StoredPaymentMethod = TestStoredCardPaymentMethod.ProviderCard("token-new") };
+
+        await Manager.AddAsync(new AddStoredPaymentMethodRequest { StoreId = StoreId, CustomerId = CustomerId, PaymentMethodCode = MethodCode });
+
+        _connector.StoreRequests.Should().ContainSingle().Which.ProviderCustomerRef.Should().BeNull();
+    }
+
+    [Fact]
     public async Task Add_PaymentMethodThatCannotSaveCards_IsRefused()
     {
         var result = await Manager.AddAsync(new AddStoredPaymentMethodRequest { StoreId = StoreId, CustomerId = CustomerId, PaymentMethodCode = "Unknown" });
