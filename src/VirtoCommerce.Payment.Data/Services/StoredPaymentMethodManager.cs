@@ -119,7 +119,7 @@ namespace VirtoCommerce.PaymentModule.Data.Services
             return StoredPaymentMethodOperationResult.Success();
         }
 
-        /// <summary>A payment with a saved card: only an active card of the customer who pays, for this payment method.</summary>
+        /// <summary>A payment with a saved card: only an active card of the customer who pays, for this store and payment method.</summary>
         private async Task<StoredPaymentMethodOperationResult> PrepareSavedCardAsync(IStoredCredentialPaymentRequest request, NameValueCollection parameters, StoredPaymentContext context, string storedPaymentMethodId)
         {
             request.StoredCredentialUsage = GetUsage(parameters[StoredCredentialParameterNames.StoredCredentialUsage], request.ConsentId, request.StoredCredentialUsage);
@@ -171,6 +171,8 @@ namespace VirtoCommerce.PaymentModule.Data.Services
                 card.LastUsedDate = UtcNow;
                 card.ConsentId = request.ConsentId ?? saved.ConsentId ?? card.ConsentId;
                 card.NetworkTransactionId ??= saved.NetworkTransactionId;
+                card.ExpirationMonth = saved.ExpirationMonth ?? card.ExpirationMonth;
+                card.ExpirationYear = saved.ExpirationYear ?? card.ExpirationYear;
             }
             else
             {
@@ -185,10 +187,16 @@ namespace VirtoCommerce.PaymentModule.Data.Services
                 card.Usage = request.StoredCredentialUsage;
                 card.Status = StoredPaymentMethodStatus.Active;
                 card.LastUsedDate = UtcNow;
-                card.IsDefault = !cards.Any(IsActive);
+                card.IsDefault = false;
             }
 
-            await _storedPaymentMethodService.SaveChangesAsync([card]);
+            var toSave = new List<StoredPaymentMethod> { card };
+            if (!cards.Any(x => x != card && IsActive(x)))
+            {
+                toSave.AddRange(MakeDefault(card, cards));
+            }
+
+            await _storedPaymentMethodService.SaveChangesAsync(toSave);
             return card;
         }
 
@@ -202,7 +210,21 @@ namespace VirtoCommerce.PaymentModule.Data.Services
                 storedPaymentMethod.NetworkTransactionId = networkTransactionId;
             }
 
-            await _storedPaymentMethodService.SaveChangesAsync([storedPaymentMethod]);
+            // The caller loaded the card before the charge. Saving that copy would undo what changed since then,
+            // e.g. bring back a card the customer has removed, so only the usage goes onto the current record.
+            var current = await _storedPaymentMethodService.GetByIdAsync(storedPaymentMethod.Id);
+            if (current == null)
+            {
+                return;
+            }
+
+            current.LastUsedDate = storedPaymentMethod.LastUsedDate;
+            if (string.IsNullOrEmpty(current.NetworkTransactionId))
+            {
+                current.NetworkTransactionId = storedPaymentMethod.NetworkTransactionId;
+            }
+
+            await _storedPaymentMethodService.SaveChangesAsync([current]);
         }
 
         public virtual async Task<StoredPaymentMethodOperationResult> AddAsync(AddStoredPaymentMethodRequest request)
@@ -359,13 +381,14 @@ namespace VirtoCommerce.PaymentModule.Data.Services
             return StoredPaymentMethodOperationResult.Success(card);
         }
 
-        /// <summary>A card may pay when it is the customer's, active, not expired, and belongs to the payment method of the payment.</summary>
+        /// <summary>A card may pay when it is the customer's, active, not expired, and saved in the store and for the payment method of the payment.</summary>
         protected virtual bool CanPay(StoredPaymentMethod card, StoredPaymentContext context)
         {
             return card != null
                 && !string.IsNullOrEmpty(context.CustomerId)
                 && card.CustomerId == context.CustomerId
                 && IsActive(card)
+                && (string.IsNullOrEmpty(context.StoreId) || card.StoreId == context.StoreId)
                 && (string.IsNullOrEmpty(context.PaymentMethodCode) || card.PaymentMethodCode == context.PaymentMethodCode);
         }
 

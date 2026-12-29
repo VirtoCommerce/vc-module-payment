@@ -209,6 +209,18 @@ public class StoredPaymentMethodManagerTests
 
     // A payment the order requires to save the card
 
+    [Fact]
+    public async Task Prepare_CardSavedInAnotherStore_IsRefused()
+    {
+        Card("card-1").StoreId = "store-2";
+        var request = PaymentRequest((StoredCredentialParameterNames.StoredPaymentMethodId, "card-1"));
+
+        var result = await Manager.PrepareAsync(request, Context);
+
+        result.IsSuccess.Should().BeFalse();
+        request.StoredPaymentMethod.Should().BeNull();
+    }
+
     private void RequireCardSaving(string consentId = "subscription-consent")
     {
         var provider = new Mock<IStoredPaymentRequirementProvider>();
@@ -518,6 +530,62 @@ public class StoredPaymentMethodManagerTests
 
         result.IsSuccess.Should().BeFalse();
         _connector.StoreRequests.Should().BeEmpty();
+    }
+
+    // Saving a card at checkout and the default card
+
+    [Fact]
+    public async Task SaveFromPayment_DefaultCardExpired_LeavesOneDefault()
+    {
+        var expired = Card("card-1", isDefault: true);
+        expired.ExpirationYear = 2020;
+        var result = new PostProcessPaymentRequestResult { IsSuccess = true, StoredPaymentMethod = TestStoredCardPaymentMethod.ProviderCard("token-2") };
+
+        var card = await Manager.SaveFromPaymentAsync(new PostProcessPaymentRequest(), result, Context);
+
+        card.IsDefault.Should().BeTrue();
+        expired.IsDefault.Should().BeFalse();
+        _saved.Should().Contain(expired);
+    }
+
+    [Fact]
+    public async Task SaveFromPayment_RevokedCardAgain_IsActiveDefaultWithTheNewExpiry()
+    {
+        var existing = Card("card-1", status: StoredPaymentMethodStatus.Revoked);
+        existing.ExpirationYear = 2020;
+        var result = new PostProcessPaymentRequestResult { IsSuccess = true, StoredPaymentMethod = TestStoredCardPaymentMethod.ProviderCard("token-card-1") };
+
+        var card = await Manager.SaveFromPaymentAsync(new PostProcessPaymentRequest(), result, Context);
+
+        card.Should().BeSameAs(existing);
+        card.Status.Should().Be(StoredPaymentMethodStatus.Active);
+        card.ExpirationYear.Should().Be(2030);
+        card.IsDefault.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task MarkUsed_CardChangedDuringTheCharge_KeepsTheChange()
+    {
+        var current = Card("card-1", status: StoredPaymentMethodStatus.Revoked);
+        var loadedBeforeTheCharge = (StoredPaymentMethod)current.Clone();
+        loadedBeforeTheCharge.Status = StoredPaymentMethodStatus.Active;
+        loadedBeforeTheCharge.IsDefault = true;
+
+        await Manager.MarkUsedAsync(loadedBeforeTheCharge);
+
+        var saved = _saved.Should().ContainSingle().Subject;
+        saved.Status.Should().Be(StoredPaymentMethodStatus.Revoked);
+        saved.IsDefault.Should().BeFalse();
+        saved.LastUsedDate.Should().NotBeNull();
+    }
+
+    [Theory]
+    [InlineData(true, ChargeOutcome.Succeeded)]
+    [InlineData(false, ChargeOutcome.ProviderError)]
+    public void Outcome_NotSetByTheConnector_FollowsIsSuccess(bool isSuccess, ChargeOutcome expected)
+    {
+        new ProcessStoredPaymentRequestResult { IsSuccess = isSuccess }.Outcome.Should().Be(expected);
+        new ProcessStoredPaymentRequestResult { IsSuccess = isSuccess, Outcome = ChargeOutcome.SoftDecline }.Outcome.Should().Be(ChargeOutcome.SoftDecline);
     }
 
     // Removing and the default card

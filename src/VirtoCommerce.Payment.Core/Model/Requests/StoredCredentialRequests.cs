@@ -32,7 +32,17 @@ namespace VirtoCommerce.PaymentModule.Model.Requests
     /// </summary>
     public class StoredCredentialResultBase : PaymentRequestResultBase
     {
-        public ChargeOutcome Outcome { get; set; }
+        private ChargeOutcome? _outcome;
+
+        /// <summary>
+        /// The provider-independent outcome. When the payment method doesn't set it, it follows <see cref="PaymentRequestResultBase.IsSuccess"/>,
+        /// so a failure is never reported as <see cref="ChargeOutcome.Succeeded"/>.
+        /// </summary>
+        public ChargeOutcome Outcome
+        {
+            get => _outcome ?? (IsSuccess ? ChargeOutcome.Succeeded : ChargeOutcome.ProviderError);
+            set => _outcome = value;
+        }
 
         /// <summary>Raw provider decline or error code. For logs only; never show to customers.</summary>
         public string RawCode { get; set; }
