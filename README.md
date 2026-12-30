@@ -656,6 +656,26 @@ public class MyGatewayPaymentMethod : PaymentMethod, ISupportStoredCredentialFlo
 
 **Security.** `Token` and `ProviderCustomerRef` are provider references, not card numbers, but together they can charge the card through the merchant's provider account. Keep them out of storefront and public API responses.
 
+#### Several Card Payment Methods in One Store
+
+A store can have more than one active payment method that implements `ISupportStoredCredentialFlow`. The backend handles them all; the storefront needs a card form and a saved card picker from each payment method's own module.
+
+| Scenario | How it works |
+|----------|--------------|
+| Customer's card list (`savedPaymentMethods`) | All of the customer's cards in the store, from every payment method, in one list: `Active`, `NeedsUpdate` and `Expired`. Each card has its `paymentMethodCode`; the storefront shows the payment method's name next to a card when the store has more than one card payment method |
+| Adding a card (`cardPaymentMethods`, `addSavedPaymentMethod`) | `cardPaymentMethods` returns the store's active card payment methods by `Priority`. For each one it calls `ProcessPaymentAsync` with `StoreForFutureUse = true`, the store, the culture and `StoredCredentialCustomerId`, but no order or payment, and returns the method's `PublicParameters` for its card form. A method that fails here is left out and logged. With several forms, the customer first picks the payment method, then sees its form |
+| Default card | One per customer and store, across all payment methods. Making a card of one payment method the default clears the flag on the cards of the others |
+| Removing a card | Works for any card; `DeleteStoredPaymentMethodAsync` of the card's own payment method revokes the token at the provider |
+| Paying with a saved card | A card can only be used with the payment method that saved it: `IStoredPaymentMethodManager` rejects a card whose `PaymentMethodCode` differs from the payment's. The checkout picker shows only the cards of the payment method the customer chose |
+
+To add a second card provider:
+
+1. **Backend.** Implement `ISupportStoredCredentialFlow` as described above. Make `ProcessPaymentAsync` handle a request with `StoreForFutureUse` and no order: return the `PublicParameters` your card form needs, or `IsSuccess = false` if the method can't save a card in this store.
+2. **Account card form.** In the storefront, register a component in the `addCardForm` extension point under your payment method's code. It receives `paymentMethodCode` and `setDefault`, saves the card with `addSavedPaymentMethod` and emits `added`. Without it, the payment method does not appear on the account's payment methods page. Authorize.Net's form is built in.
+3. **Checkout.** Put `SavedCardPicker` (exported from `core-api`) in your payment component, with the cards from `useSavedPaymentMethods().methodsFor(<your code>)`, and pay with the chosen card's ID.
+
+**Known limitation.** The default card is one per store, not per payment method. When the default card belongs to provider A and the customer pays with provider B, the picker preselects B's first active card.
+
 The Product Subscriptions module ships a connector test kit (`VirtoCommerce.ProductSubscription.ConnectorTestKit`) with contract tests for this flow: success, soft and hard declines, 3-D Secure on save and on renewal, and provider errors.
 
 ### Reference: CyberSource Implementation
