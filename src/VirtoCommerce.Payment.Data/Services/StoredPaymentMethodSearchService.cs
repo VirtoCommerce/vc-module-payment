@@ -38,6 +38,10 @@ public class StoredPaymentMethodSearchService : SearchService<StoredPaymentMetho
         {
             query = query.Where(x => x.OrganizationId == criteria.OrganizationId);
         }
+        else if (criteria.OrganizationIdIsEmpty)
+        {
+            query = query.Where(x => x.OrganizationId == null || x.OrganizationId == string.Empty);
+        }
 
         if (!string.IsNullOrEmpty(criteria.PaymentMethodCode))
         {

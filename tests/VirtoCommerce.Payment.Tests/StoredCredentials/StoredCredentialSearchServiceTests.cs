@@ -29,6 +29,8 @@ public class StoredCredentialSearchServiceTests
         { new StoredPaymentMethodSearchCriteria { StoreId = "store-2" }, ["d"] },
         { new StoredPaymentMethodSearchCriteria { CustomerId = "customer-2" }, ["c"] },
         { new StoredPaymentMethodSearchCriteria { OrganizationId = "organization-1" }, ["a", "c"] },
+        { new StoredPaymentMethodSearchCriteria { CustomerId = "customer-1", OrganizationIdIsEmpty = true }, ["b", "d"] },
+        { new StoredPaymentMethodSearchCriteria { OrganizationId = "organization-1", OrganizationIdIsEmpty = true }, ["a", "c"] },
         { new StoredPaymentMethodSearchCriteria { PaymentMethodCode = "Gateway2" }, ["b"] },
         { new StoredPaymentMethodSearchCriteria { Statuses = [StoredPaymentMethodStatus.Expired, StoredPaymentMethodStatus.NeedsUpdate] }, ["b", "d"] },
         { new StoredPaymentMethodSearchCriteria { InitialOrderId = "order-1" }, ["a"] },

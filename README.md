@@ -99,7 +99,7 @@ The module follows the layered architecture of Virto Commerce modules:
 | `PaymentMethodsSearchService` | `IPaymentMethodsSearchService` | Searches persisted payment methods with filtering (store, code, keyword, active status) and appends transient registered-but-unconfigured methods to results |
 | `PaymentRepository` | `IPaymentRepository` | EF Core data access for `StorePaymentMethodEntity` with eager loading of localized names |
 | `StoredPaymentMethodService` / `StoredPaymentMethodSearchService` | `IStoredPaymentMethodService`, `IStoredPaymentMethodSearchService` | CRUD and search for saved cards by store, customer, organization, payment method, statuses, initial order and initial payment (default sort: the default card first, then the newest); publish `StoredPaymentMethodChangingEvent` / `StoredPaymentMethodChangedEvent` |
-| `StoredPaymentMethodManager` | `IStoredPaymentMethodManager` | The rules for saved cards: resolves the saved card a payment uses (owner, status, payment method), records the card a payment method saved (same card updates the existing record, the first card becomes the default), adds a card without a payment, removes a card unless an `IStoredPaymentMethodUsageProvider` reports it in use, and keeps one default card per customer and store |
+| `StoredPaymentMethodManager` | `IStoredPaymentMethodManager` | The rules for saved cards: resolves the saved card a payment uses (owner, status, payment method), records the card a payment method saved (same card updates the existing record, the first card becomes the default), adds a card without a payment, removes a card unless an `IStoredPaymentMethodUsageProvider` reports it in use, and keeps one default card per customer, store and organization |
 | `PaymentConsentService` / `PaymentConsentSearchService` | `IPaymentConsentService`, `IPaymentConsentSearchService` | CRUD and search for consent records by store, customer, saved card, purpose and related object (default sort: the newest first); publish `PaymentConsentChangingEvent` / `PaymentConsentChangedEvent` |
 | `PaymentExportImport` | — | Batched export/import of payment method configurations via platform's export/import infrastructure |
 | `DefaultManualPaymentMethod` | — | Built-in manual payment method implementing `ISupportCaptureFlow` and `ISupportRefundFlow`; auto-approves Process, Capture, Void, and Refund operations |
@@ -656,6 +656,16 @@ public class MyGatewayPaymentMethod : PaymentMethod, ISupportStoredCredentialFlo
 
 **Security.** `Token` and `ProviderCustomerRef` are provider references, not card numbers, but together they can charge the card through the merchant's provider account. Keep them out of storefront and public API responses.
 
+#### Cards of Each Organization
+
+A customer keeps separate saved cards for each organization they buy for, and their own cards outside any organization. Each of these sets has its own default card.
+
+* **Which organization.** The organization comes from the signed-in user's token (`organization_id` claim) when a card is listed or added in the account, and from the order (`CustomerOrder.OrganizationId`) when a card is saved or used at checkout. None of the saved card GraphQL operations take an organization argument.
+* **Listing.** `savedPaymentMethods` returns only the cards of the current organization, or only the customer's own cards when the user has no current organization (`StoredPaymentMethodSearchCriteria.OrganizationIdIsEmpty`).
+* **Paying.** `IStoredPaymentMethodManager` refuses a card saved for another organization than the order's.
+* **Same card in two organizations.** Two records that share the provider's token and customer profile: the provider keeps one customer profile per person. Removing the card in one organization revokes only that record; the card is deleted at the provider when its last record is removed.
+* **Changing the rule.** Override `StoredPaymentMethodManager.IsInWallet` (which cards belong to which set) and `CanPay`, e.g. to let an organization's members share its cards.
+
 #### Several Card Payment Methods in One Store
 
 A store can have more than one active payment method that implements `ISupportStoredCredentialFlow`. The backend handles them all; the storefront needs a card form and a saved card picker from each payment method's own module.
@@ -664,7 +674,7 @@ A store can have more than one active payment method that implements `ISupportSt
 |----------|--------------|
 | Customer's card list (`savedPaymentMethods`) | All of the customer's cards in the store, from every payment method, in one list: `Active`, `NeedsUpdate` and `Expired`. Each card has its `paymentMethodCode`; the storefront shows the payment method's name next to a card when the store has more than one card payment method |
 | Adding a card (`cardPaymentMethods`, `addSavedPaymentMethod`) | `cardPaymentMethods` returns the store's active card payment methods by `Priority`. For each one it calls `ProcessPaymentAsync` with `StoreForFutureUse = true`, the store, the culture and `StoredCredentialCustomerId`, but no order or payment, and returns the method's `PublicParameters` for its card form. A method that fails here is left out and logged. With several forms, the customer first picks the payment method, then sees its form |
-| Default card | One per customer and store, across all payment methods. Making a card of one payment method the default clears the flag on the cards of the others |
+| Default card | One per customer, store and organization, across all payment methods. Making a card of one payment method the default clears the flag on the cards of the others |
 | Removing a card | Works for any card; `DeleteStoredPaymentMethodAsync` of the card's own payment method revokes the token at the provider |
 | Paying with a saved card | A card can only be used with the payment method that saved it: `IStoredPaymentMethodManager` rejects a card whose `PaymentMethodCode` differs from the payment's. The checkout picker shows only the cards of the payment method the customer chose |
 
@@ -674,7 +684,7 @@ To add a second card provider:
 2. **Account card form.** In the storefront, register a component in the `addCardForm` extension point under your payment method's code. It receives `paymentMethodCode` and `setDefault`, saves the card with `addSavedPaymentMethod` and emits `added`. Without it, the payment method does not appear on the account's payment methods page. Authorize.Net's form is built in.
 3. **Checkout.** Put `SavedCardPicker` (exported from `core-api`) in your payment component, with the cards from `useSavedPaymentMethods().methodsFor(<your code>)`, and pay with the chosen card's ID.
 
-**Known limitation.** The default card is one per store, not per payment method. When the default card belongs to provider A and the customer pays with provider B, the picker preselects B's first active card.
+**Known limitation.** The default card is one per store and organization, not per payment method. When the default card belongs to provider A and the customer pays with provider B, the picker preselects B's first active card.
 
 The Product Subscriptions module ships a connector test kit (`VirtoCommerce.ProductSubscription.ConnectorTestKit`) with contract tests for this flow: success, soft and hard declines, 3-D Secure on save and on renewal, and provider errors.
 

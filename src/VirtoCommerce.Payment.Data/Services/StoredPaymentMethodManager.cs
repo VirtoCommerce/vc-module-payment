@@ -159,7 +159,8 @@ public class StoredPaymentMethodManager : IStoredPaymentMethodManager
         }
 
         var saved = result.StoredPaymentMethod;
-        var cards = await GetCustomerCardsAsync(context.CustomerId, context.StoreId);
+        // The card joins the cards of the order's organization (or the customer's own ones outside any organization).
+        var cards = GetWalletCards(await GetCustomerCardsAsync(context.CustomerId, context.StoreId), context.OrganizationId);
         // The card belongs to the payment method the customer paid with. A method that hands the payment on to another
         // (a vault in front of a gateway) gets the card back under the gateway's code, which it couldn't charge later.
         var paymentMethodCode = context.PaymentMethodCode ?? saved.PaymentMethodCode;
@@ -179,7 +180,7 @@ public class StoredPaymentMethodManager : IStoredPaymentMethodManager
             card = saved;
             card.StoreId = context.StoreId;
             card.CustomerId = context.CustomerId;
-            card.OrganizationId ??= context.OrganizationId;
+            card.OrganizationId = GetOrganizationIdOrNull(context.OrganizationId);
             card.PaymentMethodCode = paymentMethodCode;
             card.InitialOrderId ??= context.OrderId;
             card.InitialPaymentId ??= context.PaymentId;
@@ -242,7 +243,9 @@ public class StoredPaymentMethodManager : IStoredPaymentMethodManager
             return StoredPaymentMethodOperationResult.Fail("This payment method can't save cards.");
         }
 
-        var cards = await GetCustomerCardsAsync(request.CustomerId, request.StoreId);
+        // The provider keeps one customer profile per person, whatever organization the card is saved for.
+        var customerCards = await GetCustomerCardsAsync(request.CustomerId, request.StoreId);
+        var cards = GetWalletCards(customerCards, request.OrganizationId);
 
         var storeResult = await paymentMethod.StorePaymentMethodAsync(new StorePaymentMethodRequest
         {
@@ -252,7 +255,7 @@ public class StoredPaymentMethodManager : IStoredPaymentMethodManager
             Usage = request.Usage,
             Verify = request.Verify,
             ConsentId = request.ConsentId,
-            ProviderCustomerRef = GetProviderCustomerRef(cards, paymentMethod.Code),
+            ProviderCustomerRef = GetProviderCustomerRef(customerCards, paymentMethod.Code),
             Parameters = request.Parameters ?? new NameValueCollection(),
         });
 
@@ -284,7 +287,7 @@ public class StoredPaymentMethodManager : IStoredPaymentMethodManager
             card = saved;
             card.StoreId = request.StoreId;
             card.CustomerId = request.CustomerId;
-            card.OrganizationId ??= request.OrganizationId;
+            card.OrganizationId = GetOrganizationIdOrNull(request.OrganizationId);
             card.PaymentMethodCode = paymentMethod.Code;
             card.ConsentId ??= request.ConsentId;
             card.Status = StoredPaymentMethodStatus.Active;
@@ -322,7 +325,12 @@ public class StoredPaymentMethodManager : IStoredPaymentMethodManager
             }
         }
 
-        var paymentMethod = await GetPaymentMethodAsync(card.StoreId, card.PaymentMethodCode, onlyActive: false);
+        var customerCards = await GetCustomerCardsAsync(card.CustomerId, card.StoreId);
+
+        // The same card saved for another organization shares the provider's token: it stays at the provider.
+        var isTokenShared = customerCards.Any(x => x.Id != card.Id && x.Status != StoredPaymentMethodStatus.Revoked && IsSameProviderCard(x, card));
+
+        var paymentMethod = isTokenShared ? null : await GetPaymentMethodAsync(card.StoreId, card.PaymentMethodCode, onlyActive: false);
         if (paymentMethod is ISupportStoredCredentialFlow)
         {
             var deleteResult = await paymentMethod.DeleteStoredPaymentMethodAsync(new DeleteStoredPaymentMethodRequest
@@ -340,8 +348,7 @@ public class StoredPaymentMethodManager : IStoredPaymentMethodManager
         var toSave = new List<StoredPaymentMethod> { card };
         if (card.IsDefault)
         {
-            var cards = await GetCustomerCardsAsync(card.CustomerId, card.StoreId);
-            var next = cards
+            var next = GetWalletCards(customerCards, card.OrganizationId)
                 .Where(x => x.Id != card.Id && IsActive(x))
                 .OrderByDescending(x => x.LastUsedDate ?? x.CreatedDate)
                 .FirstOrDefault();
@@ -373,7 +380,7 @@ public class StoredPaymentMethodManager : IStoredPaymentMethodManager
             return StoredPaymentMethodOperationResult.Fail("Only an active card can be the default.");
         }
 
-        var cards = await GetCustomerCardsAsync(card.CustomerId, card.StoreId);
+        var cards = GetWalletCards(await GetCustomerCardsAsync(card.CustomerId, card.StoreId), card.OrganizationId);
         var toSave = new List<StoredPaymentMethod> { card };
         toSave.AddRange(MakeDefault(card, cards));
         await _storedPaymentMethodService.SaveChangesAsync(toSave);
@@ -381,7 +388,10 @@ public class StoredPaymentMethodManager : IStoredPaymentMethodManager
         return StoredPaymentMethodOperationResult.Success(card);
     }
 
-    /// <summary>A card may pay when it is the customer's, active, not expired, and saved in the store and for the payment method of the payment.</summary>
+    /// <summary>
+    /// A card may pay when it is the customer's, active, not expired, and saved in the store, for the payment method and
+    /// for the organization of the payment (a card saved outside any organization pays only outside any organization).
+    /// </summary>
     protected virtual bool CanPay(StoredPaymentMethod card, StoredPaymentContext context)
     {
         return card != null
@@ -389,7 +399,23 @@ public class StoredPaymentMethodManager : IStoredPaymentMethodManager
             && card.CustomerId == context.CustomerId
             && IsActive(card)
             && (string.IsNullOrEmpty(context.StoreId) || card.StoreId == context.StoreId)
-            && (string.IsNullOrEmpty(context.PaymentMethodCode) || card.PaymentMethodCode == context.PaymentMethodCode);
+            && (string.IsNullOrEmpty(context.PaymentMethodCode) || card.PaymentMethodCode == context.PaymentMethodCode)
+            && IsInWallet(card, context.OrganizationId);
+    }
+
+    /// <summary>
+    /// Whether the card is one of the customer's cards for the organization: a customer keeps separate cards, and a separate
+    /// default card, for each organization they buy for, and their own ones outside any organization (empty organization).
+    /// </summary>
+    protected virtual bool IsInWallet(StoredPaymentMethod card, string organizationId)
+    {
+        return string.Equals(GetOrganizationIdOrNull(card.OrganizationId), GetOrganizationIdOrNull(organizationId), StringComparison.Ordinal);
+    }
+
+    /// <summary>The customer's cards for the organization (see <see cref="IsInWallet"/>).</summary>
+    protected virtual IList<StoredPaymentMethod> GetWalletCards(IEnumerable<StoredPaymentMethod> cards, string organizationId)
+    {
+        return cards.Where(x => IsInWallet(x, organizationId)).ToList();
     }
 
     /// <summary>
@@ -470,6 +496,17 @@ public class StoredPaymentMethodManager : IStoredPaymentMethodManager
             && x.Token == saved.Token
             && x.ProviderCustomerRef == saved.ProviderCustomerRef);
     }
+
+    /// <summary>Two records of the same card at the provider: same payment method, provider customer reference and token.</summary>
+    private static bool IsSameProviderCard(StoredPaymentMethod card, StoredPaymentMethod other)
+    {
+        return !string.IsNullOrEmpty(card.Token)
+            && card.PaymentMethodCode == other.PaymentMethodCode
+            && card.Token == other.Token
+            && card.ProviderCustomerRef == other.ProviderCustomerRef;
+    }
+
+    private static string GetOrganizationIdOrNull(string organizationId) => string.IsNullOrEmpty(organizationId) ? null : organizationId;
 
     /// <summary>Makes the card the default and returns the other cards that stopped being the default.</summary>
     private static List<StoredPaymentMethod> MakeDefault(StoredPaymentMethod card, IList<StoredPaymentMethod> cards)

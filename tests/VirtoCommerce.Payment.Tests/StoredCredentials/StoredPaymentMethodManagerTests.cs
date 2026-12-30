@@ -70,7 +70,7 @@ public class StoredPaymentMethodManagerTests
         PaymentId = "payment-1",
     };
 
-    private StoredPaymentMethod Card(string id, string customerId = CustomerId, string status = StoredPaymentMethodStatus.Active, bool isDefault = false, string token = null)
+    private StoredPaymentMethod Card(string id, string customerId = CustomerId, string status = StoredPaymentMethodStatus.Active, bool isDefault = false, string token = null, string organizationId = null)
     {
         var card = TestStoredCardPaymentMethod.ProviderCard(token ?? $"token-{id}");
         card.Id = id;
@@ -79,6 +79,7 @@ public class StoredPaymentMethodManagerTests
         card.PaymentMethodCode = MethodCode;
         card.Status = status;
         card.IsDefault = isDefault;
+        card.OrganizationId = organizationId;
         card.CreatedDate = new DateTime(2026, 10, 1, 0, 0, 0, DateTimeKind.Utc);
         _cards.Add(card);
         return card;
@@ -666,5 +667,142 @@ public class StoredPaymentMethodManagerTests
         var result = await Manager.SetDefaultAsync(CustomerId, "card-1");
 
         result.IsSuccess.Should().BeFalse();
+    }
+
+    // Cards of each organization
+
+    private const string OrganizationId = "organization-1";
+
+    [Theory]
+    [InlineData(OrganizationId, null)]
+    [InlineData(null, OrganizationId)]
+    [InlineData(OrganizationId, "organization-2")]
+    public async Task Prepare_CardOfAnotherOrganization_IsRefused(string cardOrganizationId, string paymentOrganizationId)
+    {
+        Card("card-1", organizationId: cardOrganizationId);
+        var request = PaymentRequest((StoredCredentialParameterNames.StoredPaymentMethodId, "card-1"));
+        var context = Context;
+        context.OrganizationId = paymentOrganizationId;
+
+        var result = await Manager.PrepareAsync(request, context);
+
+        result.IsSuccess.Should().BeFalse();
+        request.StoredPaymentMethod.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(OrganizationId, OrganizationId)]
+    [InlineData(null, "")]
+    public async Task Prepare_CardOfTheSameOrganization_Pays(string cardOrganizationId, string paymentOrganizationId)
+    {
+        var card = Card("card-1", organizationId: cardOrganizationId);
+        var request = PaymentRequest((StoredCredentialParameterNames.StoredPaymentMethodId, "card-1"));
+        var context = Context;
+        context.OrganizationId = paymentOrganizationId;
+
+        var result = await Manager.PrepareAsync(request, context);
+
+        result.IsSuccess.Should().BeTrue();
+        request.StoredPaymentMethod.Should().BeSameAs(card);
+    }
+
+    [Fact]
+    public async Task SaveFromPayment_FirstCardOfTheOrganization_IsItsDefault()
+    {
+        var ownCard = Card("card-1", isDefault: true);
+        var request = new PostProcessPaymentRequest { StoreForFutureUse = true };
+        var result = new PostProcessPaymentRequestResult { IsSuccess = true, StoredPaymentMethod = TestStoredCardPaymentMethod.ProviderCard("token-2") };
+        var context = Context;
+        context.OrganizationId = OrganizationId;
+
+        var card = await Manager.SaveFromPaymentAsync(request, result, context);
+
+        card.OrganizationId.Should().Be(OrganizationId);
+        card.IsDefault.Should().BeTrue("each organization has its own default card");
+        ownCard.IsDefault.Should().BeTrue("the customer's own default card stays");
+    }
+
+    [Fact]
+    public async Task SaveFromPayment_SameCardForAnotherOrganization_IsANewRecord()
+    {
+        var ownCard = Card("card-1", isDefault: true, token: "token-1");
+        var request = new PostProcessPaymentRequest { StoreForFutureUse = true };
+        var result = new PostProcessPaymentRequestResult { IsSuccess = true, StoredPaymentMethod = TestStoredCardPaymentMethod.ProviderCard("token-1") };
+        var context = Context;
+        context.OrganizationId = OrganizationId;
+
+        var card = await Manager.SaveFromPaymentAsync(request, result, context);
+
+        card.Should().NotBeSameAs(ownCard);
+        card.OrganizationId.Should().Be(OrganizationId);
+        ownCard.OrganizationId.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Add_ForAnOrganization_UsesTheCustomersProviderProfile()
+    {
+        var ownCard = Card("card-1", isDefault: true);
+        ownCard.ProviderCustomerRef = "provider-customer-7";
+        _connector.StoreResult = new StorePaymentMethodRequestResult { IsSuccess = true, StoredPaymentMethod = TestStoredCardPaymentMethod.ProviderCard("token-2", "provider-customer-7") };
+
+        var result = await Manager.AddAsync(new AddStoredPaymentMethodRequest { StoreId = StoreId, CustomerId = CustomerId, OrganizationId = OrganizationId, PaymentMethodCode = MethodCode });
+
+        _connector.StoreRequests.Should().ContainSingle().Which.ProviderCustomerRef.Should().Be("provider-customer-7", "the provider keeps one profile per person");
+        result.StoredPaymentMethod.OrganizationId.Should().Be(OrganizationId);
+        result.StoredPaymentMethod.IsDefault.Should().BeTrue();
+        ownCard.IsDefault.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task SetDefault_ChangesTheDefaultOfTheCardsOrganizationOnly()
+    {
+        var ownDefault = Card("card-1", isDefault: true);
+        var organizationDefault = Card("card-2", isDefault: true, organizationId: OrganizationId);
+        var card = Card("card-3", organizationId: OrganizationId);
+
+        await Manager.SetDefaultAsync(CustomerId, "card-3");
+
+        card.IsDefault.Should().BeTrue();
+        organizationDefault.IsDefault.Should().BeFalse();
+        ownDefault.IsDefault.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Remove_PassesTheDefaultOnWithinTheOrganization()
+    {
+        var ownCard = Card("card-1");
+        var card = Card("card-2", isDefault: true, organizationId: OrganizationId);
+        var next = Card("card-3", organizationId: OrganizationId);
+
+        await Manager.RemoveAsync(CustomerId, "card-2");
+
+        card.Status.Should().Be(StoredPaymentMethodStatus.Revoked);
+        next.IsDefault.Should().BeTrue();
+        ownCard.IsDefault.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Remove_CardAlsoSavedForAnotherOrganization_StaysAtTheProvider()
+    {
+        var ownCard = Card("card-1", token: "token-1");
+        var card = Card("card-2", token: "token-1", organizationId: OrganizationId);
+
+        var result = await Manager.RemoveAsync(CustomerId, "card-2");
+
+        result.IsSuccess.Should().BeTrue();
+        card.Status.Should().Be(StoredPaymentMethodStatus.Revoked);
+        ownCard.Status.Should().Be(StoredPaymentMethodStatus.Active);
+        _connector.DeleteRequests.Should().BeEmpty("the customer's own card still uses the token");
+    }
+
+    [Fact]
+    public async Task Remove_LastRecordOfACard_DeletesItAtTheProvider()
+    {
+        Card("card-1", token: "token-1", status: StoredPaymentMethodStatus.Revoked);
+        Card("card-2", token: "token-1", organizationId: OrganizationId);
+
+        await Manager.RemoveAsync(CustomerId, "card-2");
+
+        _connector.DeleteRequests.Should().ContainSingle();
     }
 }

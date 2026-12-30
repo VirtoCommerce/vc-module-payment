@@ -20,7 +20,8 @@ public interface IStoredPaymentMethodManager
     /// <summary>
     /// Reads the stored credential parameters of a payment (<see cref="StoredCredentialParameterNames"/>) into the typed
     /// fields of the request, and resolves the saved card to pay with. Fails when that card isn't the customer's, isn't
-    /// active or expired, or belongs to another payment method. When the order requires a saved card
+    /// active or expired, belongs to another payment method, or was saved for another organization than the payment's
+    /// (a card saved outside any organization pays only outside any organization). When the order requires a saved card
     /// (<see cref="GetRequirementAsync"/>) and no saved card pays, the card is saved whatever the parameters say, with the
     /// requirement's consent; a payer who can't own a card (a guest) can't pay then.
     /// </summary>
@@ -28,8 +29,9 @@ public interface IStoredPaymentMethodManager
         where TRequest : PaymentRequestBase, IStoredCredentialPaymentRequest;
 
     /// <summary>
-    /// After a successful payment: records the card the provider saved (the same card saved again updates the existing
-    /// record, the customer's first card becomes the default), or marks the saved card that paid as used.
+    /// After a successful payment: records the card the provider saved among the customer's cards for the payment's
+    /// organization (the same card saved again for that organization updates the existing record, the first card there
+    /// becomes its default), or marks the saved card that paid as used.
     /// Returns the recorded card, or null when the payment neither saved nor used a card.
     /// </summary>
     Task<StoredPaymentMethod> SaveFromPaymentAsync(IStoredCredentialPaymentRequest request, IStoredCredentialPaymentResult result, StoredPaymentContext context);
@@ -37,15 +39,19 @@ public interface IStoredPaymentMethodManager
     /// <summary>Records that a saved card was charged, and its network transaction ID if it had none.</summary>
     Task MarkUsedAsync(StoredPaymentMethod storedPaymentMethod, string networkTransactionId = null);
 
-    /// <summary>Saves a card at the provider without a payment and records it for the customer.</summary>
+    /// <summary>
+    /// Saves a card at the provider without a payment and records it among the customer's cards for the request's
+    /// organization, or among their own cards when it has none.
+    /// </summary>
     Task<StoredPaymentMethodOperationResult> AddAsync(AddStoredPaymentMethodRequest request);
 
     /// <summary>
     /// Removes a customer's card at the provider and revokes it, unless a <see cref="IStoredPaymentMethodUsageProvider"/>
-    /// reports it in use. A removed default card passes the default to the customer's most recent active card.
+    /// reports it in use. A removed default card passes the default to the most recent active card of the same
+    /// organization. The card stays at the provider while the same card is saved for another organization.
     /// </summary>
     Task<StoredPaymentMethodOperationResult> RemoveAsync(string customerId, string storedPaymentMethodId);
 
-    /// <summary>Makes an active card the customer's default for its store.</summary>
+    /// <summary>Makes an active card the customer's default for its store and organization.</summary>
     Task<StoredPaymentMethodOperationResult> SetDefaultAsync(string customerId, string storedPaymentMethodId);
 }
