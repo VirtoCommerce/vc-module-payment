@@ -13,21 +13,3 @@ public class StoredPaymentMethodSearchCriteria : SearchCriteriaBase
     public string InitialOrderId { get; set; }
     public string InitialPaymentId { get; set; }
 }
-
-public class StoredPaymentMethodSearchResult : GenericSearchResult<StoredPaymentMethod>
-{
-}
-
-public class PaymentConsentSearchCriteria : SearchCriteriaBase
-{
-    public string StoreId { get; set; }
-    public string CustomerId { get; set; }
-    public string StoredPaymentMethodId { get; set; }
-    public string Purpose { get; set; }
-    public string RelatedObjectType { get; set; }
-    public string RelatedObjectId { get; set; }
-}
-
-public class PaymentConsentSearchResult : GenericSearchResult<PaymentConsent>
-{
-}
