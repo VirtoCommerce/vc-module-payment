@@ -38,15 +38,10 @@ public class StoredPaymentMethodManager : IStoredPaymentMethodManager
 
     protected virtual DateTime UtcNow => DateTime.UtcNow;
 
-    public virtual Task<StoredPaymentRequirement> GetRequirementAsync(StoredPaymentContext context)
+    public virtual async Task<StoredPaymentRequirement> GetRequirementAsync(StoredPaymentContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
 
-        return GetFirstRequirementAsync(context);
-    }
-
-    private async Task<StoredPaymentRequirement> GetFirstRequirementAsync(StoredPaymentContext context)
-    {
         foreach (var provider in _requirementProviders)
         {
             var requirement = await provider.GetRequirementAsync(context);
